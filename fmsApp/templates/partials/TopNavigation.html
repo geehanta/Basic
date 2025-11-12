@@ -107,7 +107,27 @@
                   {% endif %}
                 </a>
               </li>
+              <!--  Notifications Icon -->
+                <li class="nav-item dropdown me-3 position-relative">
+                  <a href="#" id="notificationIcon" class="nav-link text-light position-relative">
+                    <i class="bi bi-bell" style="font-size: 1.5rem;"></i>
+                    <span id="notificationBadge"
+                          class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none">
+                      0
+                    </span>
+                  </a>
 
+                  <!-- Floating Notification Dropdown -->
+                  <div id="notificationPanel"
+                      class="position-absolute end-0 mt-2 bg-white shadow p-2 rounded"
+                      style="width: 320px; max-height: 400px; overflow-y: auto; display: none; z-index: 2000;">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                      <h6 class="m-0">Notifications</h6>
+                      <button id="closePanel" class="btn btn-sm btn-outline-secondary">&times;</button>
+                    </div>
+                    <ul id="notificationList" class="list-group list-group-flush mb-0"></ul>
+                  </div>
+                </li>
               <li class="nav-item me-3">
                 <a class="nav-link text-light" href="{% url 'logout' %}">Logout</a>
               </li>

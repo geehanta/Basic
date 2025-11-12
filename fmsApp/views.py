@@ -8,12 +8,10 @@ from django.contrib import messages
 from django.urls import reverse
 from django.http import HttpResponse, JsonResponse
 from fms_django.settings import MEDIA_ROOT, MEDIA_URL
-from .models import UserProfile
-
+from .models import UserProfile, Notification
 import json
 import base64
 from cryptography.fernet import Fernet
-
 from .models import Document
 from .forms import DocumentUploadForm, DocumentReviewForm, UserRegistration, UpdateProfile, UpdatePasswords
 
@@ -368,7 +366,16 @@ def review_document_submit(request, pk):
         doc.reviewer_feedback = feedback or ""
         doc.save()
 
-        # Feedback for reviewer
+    # Create notification for uploader if reviewer left feedback
+        if feedback.strip():
+            Notification.objects.create(
+                recipient=doc.uploaded_by,
+                related_doc=doc,
+                message=f"Your document '{doc.doc_type}' was reviewed. "
+                        f"Status: {verdict.capitalize()}. "
+                        f"Feedback: {feedback.strip()}"
+            )
+# Reviewer-facing feedback (toast/message) 
         if verdict == "approved":
             messages.success(request, f"Congratulations '{doc.doc_type}' approved.")
         elif verdict == "rejected":
@@ -384,8 +391,28 @@ def review_document_submit(request, pk):
 
     messages.error(request, "Invalid request.")
     return redirect("review_document")
+###NOTIFICATION VIEWS ###
+
+@login_required
+def get_notifications(request):
+    unread = Notification.objects.filter(recipient=request.user, is_read=False).order_by('-created_at')
+    data = [
+        {
+            "id": n.id,
+            "message": n.message,
+            "created_at": n.created_at.strftime("%Y-%m-%d %H:%M"),
+        }
+        for n in unread
+    ]
+    return JsonResponse({"notifications": data, "count": unread.count()})
 
 
+@login_required
+def mark_notification_read(request, pk):
+    notif = get_object_or_404(Notification, pk=pk, recipient=request.user)
+    notif.is_read = True
+    notif.save()
+    return JsonResponse({"success": True})
 
 
 
