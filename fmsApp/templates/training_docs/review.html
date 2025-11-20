@@ -23,16 +23,46 @@
         </div>
         <div>
             {% if "reviewer" in roles %}
-                <button id="review-document-btn" class="btn btn-primary reviewer-only"
-                        data-bs-toggle="modal" data-bs-target="#reviewModal" disabled>
-                    <i class="fas fa-check-circle me-1"></i> Review Documents
+                <button class="btn btn-primary btn-sm review-btn"
+                        data-doc-id="{{ doc.id }}"
+                        data-doc-name="{{ doc.doc_type }}"
+                        data-bs-toggle="modal"
+                        data-bs-target="#reviewModal">
+                    <i class="fas fa-check-circle"></i> Review
                 </button>
             {% endif %}
             {% if "staff" in roles %}
-                <button id="upload-document-btn" class="btn btn-success upload-btn"
-                        data-bs-toggle="modal" data-bs-target="#uploadModal">
-                    <i class="fas fa-plus me-1"></i> Upload Documents
-                </button>
+                <div class="btn-group position-relative" id="report-notification-wrapper">
+                   
+                    <a href="{% url 'full_report' %}" 
+                    id="seeReportBtn"
+                    class="btn btn-dark border border-light me-2 d-flex align-items-center"
+                    target="_blank" 
+                    rel="noopener"
+                    style="background-color: rgb(68, 66, 66); color: #fff; border-radius: 6px; padding: 8px 14px;">
+                        <i class="fas fa-file-alt me-2" style="font-size: 1rem; color: #fff;"></i>
+                        See Full Report
+                    </a>
+                    <!-- Right: Notification Bell -->
+                    <button type="button" id="notificationIcon" class="btn btn-success position-relative">
+                        <i class="bi bi-bell" style="font-size: 1.3rem;"></i>
+                        <span id="notificationBadge"
+                            class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none">
+                        0
+                        </span>
+                    </button>
+
+                    <!-- Floating Notification Panel -->
+                    <div id="notificationPanel"
+                        class="notification-panel position-absolute bg-white rounded shadow-sm border">
+                        <div class="panel-header d-flex justify-content-between align-items-center px-3 py-2 border-bottom bg-light">
+                        <h6 class="m-0 text-muted fw-semibold">Notifications</h6>
+                        <button id="closePanel" class="btn btn-sm btn-outline-light text-dark">&times;</button>
+                        </div>
+                        <ul id="notificationList" class="list-unstyled mb-0"></ul>
+                    </div>
+                    </div>
+                
             {% endif %}
         </div>
     </div>
@@ -136,11 +166,11 @@
                                                 
                                                 {% if "reviewer" in roles %}
                                                 <a href="{{ doc.file.url }}" target="_blank" class="btn btn-sm btn-info" title="Preview"><i class="bi bi-eye"></i></a>
-                                                    <button class="btn btn-sm btn-primary"
+                                                    <button class="btn btn-sm btn-primary review-btn"
                                                             data-bs-toggle="modal"
                                                             data-bs-target="#reviewModal"
-                                                            data-doc="{{ doc.id }}"
-                                                            data-doctype="{{ doc.doc_type }}"
+                                                            data-doc-id="{{ doc.id }}"
+                                                            data-doc-name="{{ doc.doc_type }}"
                                                             data-description="{{ doc.description }}"
                                                             data-status="{{ doc.status }}"
                                                             data-feedback="{{ doc.reviewer_feedback }}">
@@ -246,11 +276,11 @@
                                                 
                                                 {% if "reviewer" in roles %}
                                                     <a href="{{ doc.file.url }}" target="_blank" class="btn btn-sm btn-info" title="Preview"><i class="bi bi-eye"></i></a>
-                                                    <button class="btn btn-sm btn-primary"
+                                                    <button class="btn btn-sm btn-primary review-btn"
                                                             data-bs-toggle="modal"
                                                             data-bs-target="#reviewModal"
-                                                            data-doc="{{ doc.id }}"
-                                                            data-doctype="{{ doc.doc_type }}"
+                                                            data-doc-id="{{ doc.id }}"
+                                                            data-doc-name="{{ doc.doc_type }}"
                                                             data-description="{{ doc.description }}"
                                                             data-status="{{ doc.status }}"
                                                             data-feedback="{{ doc.reviewer_feedback }}">
@@ -382,11 +412,11 @@
                                                 
                                                 {% if "reviewer" in roles %}
                                                     <a href="{{ doc.file.url }}" target="_blank" class="btn btn-sm btn-info" title="Preview"><i class="bi bi-eye"></i></a>
-                                                    <button class="btn btn-sm btn-primary"
+                                                    <button class="btn btn-sm btn-primary review-btn"
                                                             data-bs-toggle="modal"
                                                             data-bs-target="#reviewModal"
-                                                            data-doc="{{ doc.id }}"
-                                                            data-doctype="{{ doc.doc_type }}"
+                                                            data-doc-id="{{ doc.id }}"
+                                                            data-doc-name="{{ doc.doc_type }}"
                                                             data-description="{{ doc.description }}"
                                                             data-status="{{ doc.status }}"
                                                             data-feedback="{{ doc.reviewer_feedback }}">
@@ -480,7 +510,6 @@
   </div>
 </div>
 {% endif %}
-
 
 <!-- ================= REVIEW MODAL (Reviewer) ================= -->
 
@@ -686,29 +715,12 @@ $("#section").on("change", function () {
         $documentType.prop("disabled", true);
     }
 
-    // ✅ Fire event once dropdown is ready
+    // Fire event once dropdown is ready
     $(document).trigger("typesPopulated");
 });
 
 
-// --- Reviewer Modal ---
-$("#reviewModal").on("show.bs.modal", function (event) {
-    const button = $(event.relatedTarget);
-    const docId = button.data("doc");
-    const docName = button.data("doctype");
-    const feedback = button.data("feedback");
-    const status = button.data("status");
 
-    $("#reviewDocId").val(docId);
-
-    const actionTemplate = "{% url 'review_document_submit' 0 %}";
-    const newAction = actionTemplate.replace("/0/", "/" + docId + "/");
-    $("#reviewForm").attr("action", newAction);
-
-    $("#status").val(status);
-    $("#reviewer_feedback").val(feedback);
-    $("#reviewDocumentName").text(docName);
-});
 $(document).ready(function () {
     // Initialize DataTables for each section table
     $("#section1 #documentTable, #section2 #documentTable, #section3 #documentTable").DataTable({
@@ -731,6 +743,25 @@ $(document).ready(function () {
         ]
     });
 });
+// === FINAL REVIEW BUTTON HANDLER (only one needed) ===
+$(document).on("click", ".review-btn", function () {
+    let docId = $(this).data("doc-id");
+    let docName = $(this).data("doc-name");
+    let status = $(this).data("status");
+    let feedback = $(this).data("feedback");
+
+    // Fill modal fields
+    $("#reviewDocId").val(docId);
+    $("#reviewDocumentName").text(docName);
+    $("#status").val(status);
+    $("#reviewer_feedback").val(feedback);
+
+    // Set action URL for form
+    $("#reviewForm").attr("action", `/documents/review/${docId}/`);
+});
+
+
+
 
 </script>
 

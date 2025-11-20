@@ -34,6 +34,10 @@ def create_or_update_user_profile(sender, instance, created, **kwargs):
 
 
 ########## DOCUMENT MODEL ##########
+from django.conf import settings
+from django.contrib.auth.models import User
+from django.db import models
+
 class Document(models.Model):
     SECTION_CHOICES = [
         ("section1", "Section 1: Verification of Job Qualifications"),
@@ -58,16 +62,37 @@ class Document(models.Model):
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="pending")
     reviewer_feedback = models.TextField(blank=True)
 
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="reviewed_documents"
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+
     def __str__(self):
         return f"{self.doc_type} - {self.uploaded_by.username}"
+    
+########## NOTIFICATION MODEL ##########
 
 class Notification(models.Model):
+    STATUS_TYPES = [
+        ("reviewed", "Reviewed"),
+        ("approved", "Approved"),
+        ("rejected", "Rejected"),
+        ("completed", "Completed"),
+        ("feedback", "Feedback"),
+        ("general", "General"),
+    ]
+
     recipient = models.ForeignKey(User, on_delete=models.CASCADE, related_name="notifications")
     message = models.TextField()
+    status = models.CharField(max_length=20, choices=STATUS_TYPES, default="general")
     created_at = models.DateTimeField(auto_now_add=True)
     is_read = models.BooleanField(default=False)
-    related_doc = models.ForeignKey('Document', on_delete=models.CASCADE, null=True, blank=True)
+    related_doc = models.ForeignKey("Document", on_delete=models.CASCADE, null=True, blank=True)
 
     def __str__(self):
-        return f"Notification for {self.recipient.username}: {self.message[:40]}"
-    
+        return f"{self.get_status_display()}: {self.message[:40]}"
+

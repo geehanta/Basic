@@ -1,4 +1,5 @@
 ##### LIBRARY IMPORTS #######
+from django.conf import settings
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required, user_passes_test
@@ -14,6 +15,8 @@ import base64
 from cryptography.fernet import Fernet
 from .models import Document
 from .forms import DocumentUploadForm, DocumentReviewForm, UserRegistration, UpdateProfile, UpdatePasswords
+from django.template.loader import render_to_string
+from weasyprint import HTML
 
 
 ######### VIEW FUNCTIONS FOR ACCESS, AUTHENTICATION, AND PROFILE ###########
@@ -354,43 +357,70 @@ def review_document_submit(request, pk):
 
     if request.method == "POST":
         verdict = request.POST.get("status")
-        feedback = request.POST.get("reviewer_feedback")
+        feedback = request.POST.get("reviewer_feedback", "").strip()
 
-        # Default safeguard
-        if verdict not in dict(Document.STATUS_CHOICES).keys():
+        if verdict not in dict(Document.STATUS_CHOICES):
             messages.error(request, "Invalid status.")
             return redirect("review_document")
 
-        # Update
+        # Update doc review info
         doc.status = verdict
-        doc.reviewer_feedback = feedback or ""
+        doc.reviewer_feedback = feedback
+        doc.reviewed_by = request.user
+        doc.reviewed_at = timezone.now()
         doc.save()
 
-    # Create notification for uploader if reviewer left feedback
-        if feedback.strip():
+        # ------------------------------------------------------------------
+        #             NOTIFICATIONS FOR STAFF (THE UPLOADER)
+        # ------------------------------------------------------------------
+        u = doc.uploaded_by
+
+        # 1. Feedback notification
+        if feedback:
             Notification.objects.create(
-                recipient=doc.uploaded_by,
+                recipient=u,
                 related_doc=doc,
-                message=f"Your document '{doc.doc_type}' was reviewed. "
-                        f"Status: {verdict.capitalize()}. "
-                        f"Feedback: {feedback.strip()}"
+                status=verdict,
+                message=f"'{doc.doc_type}' reviewed. Status: {verdict.capitalize()}. "
+                        f"Feedback: {feedback}"
             )
-# Reviewer-facing feedback (toast/message) 
+
+        # 2. Check if ALL documents for this user are now reviewed
+        total = Document.objects.filter(uploaded_by=u).count()
+        reviewed_count = Document.objects.filter(uploaded_by=u).exclude(status="pending").count()
+
+        if total > 0 and reviewed_count == total:
+            # Avoid duplicate "complete review" notifications
+            if not Notification.objects.filter(recipient=u, status="complete_review").exists():
+                Notification.objects.create(
+                    recipient=u,
+                    related_doc=doc,
+                    status="feedback",
+                    message=f"'{doc.doc_type}' reviewed: {verdict.capitalize()}. Feedback: {feedback}"
+                )
+                Notification.objects.create(
+                    recipient=u,
+                    status="completed",
+                    message="All your documents have been reviewed. Click 'See Full Report'."
+                )
+
+        # ------------------------------------------------------------------
+        # Reviewer onscreen toast messages
+        # ------------------------------------------------------------------
         if verdict == "approved":
-            messages.success(request, f"Congratulations '{doc.doc_type}' approved.")
+            messages.success(request, f"'{doc.doc_type}' approved.")
         elif verdict == "rejected":
-            messages.error(request, f"Oops '{doc.doc_type}' rejected.")
-        elif verdict == "expired":
-            messages.warning(request, f"⚠️ Warning '{doc.doc_type}' marked expired.")
-        elif verdict == "invalid":
-            messages.warning(request, f"⚠️ Warning '{doc.doc_type}' marked invalid.")
+            messages.error(request, f"'{doc.doc_type}' rejected.")
+        elif verdict in ["expired", "invalid"]:
+            messages.warning(request, f"'{doc.doc_type}' marked {verdict}.")
         else:
-            messages.info(request, f"⌛ '{doc.doc_type}'  pending review.")
+            messages.info(request, f"'{doc.doc_type}' pending review.")
 
         return redirect("review_document")
 
     messages.error(request, "Invalid request.")
     return redirect("review_document")
+
 ###NOTIFICATION VIEWS ###
 
 @login_required
@@ -414,6 +444,105 @@ def mark_notification_read(request, pk):
     notif.save()
     return JsonResponse({"success": True})
 
+@login_required
+def full_report_pdf(request):
+    """
+    Generate and return a PDF report for the current user.
+    Displays inline in a new browser tab.
+    """
+    user = request.user
+
+    # -------------------------------------------------
+    #  Fetch ALL documents for this user
+    # -------------------------------------------------
+    docs = Document.objects.filter(uploaded_by=user).order_by("doc_type")
+
+    total = docs.count()
+    reviewed = docs.exclude(status="pending").count()
+    approved_count = docs.filter(status="approved").count()
+
+    # Compliance score
+    compliance_score = round((approved_count / total) * 100, 2) if total else 0
+
+    # Review status
+    review_state = "Complete" if total > 0 and reviewed == total else "Incomplete"
+
+    # -------------------------------------------------
+    #  Notify user once when review completes
+    # -------------------------------------------------
+    if total > 0 and reviewed == total:
+        if not Notification.objects.filter(
+            recipient=user,
+            message__icontains="Review complete for your uploads"
+        ).exists():
+            Notification.objects.create(
+                recipient=user,
+                message="Review complete for your uploads. See full report.",
+                related_doc=None
+            )
+
+    # -------------------------------------------------
+    #  Build header details
+    # -------------------------------------------------
+    header_url = request.build_absolute_uri(
+        settings.MEDIA_URL + "header/reviewheader.png"
+    )
+
+    # -------------------------------------------------
+    #  Find latest reviewer (fix for “Reviewed by”)
+    # -------------------------------------------------
+    latest_review = docs.exclude(reviewed_at=None).order_by("-reviewed_at").first()
+    latest_reviewer = "-"
+
+    if latest_review and latest_review.reviewed_by:
+        full_name = latest_review.reviewed_by.get_full_name().strip()
+        latest_reviewer = full_name if full_name else latest_review.reviewed_by.username
+
+    # -------------------------------------------------
+    #  Build table rows
+    # -------------------------------------------------
+    doc_rows = []
+
+    for d in docs:
+        if d.reviewed_by:
+            full_name = d.reviewed_by.get_full_name().strip()
+            reviewer_name = full_name if full_name else d.reviewed_by.username
+        else:
+            reviewer_name = "-"
+
+        doc_rows.append({
+            "doc_type": d.doc_type,
+            "status": d.status,
+            "verdict": d.reviewer_feedback or "",
+            "reviewed_by": reviewer_name,
+            "reviewed_at": d.reviewed_at.strftime("%d %b %Y ") if d.reviewed_at else "-",
+        })
+
+    # -------------------------------------------------
+    #  Prepare context for template
+    # -------------------------------------------------
+    context = {
+        "header_url": header_url,
+        "now": timezone.now().strftime("%d %b %Y %I:%M %p"),
+        "review_state": review_state,
+        "total": total,
+        "reviewed": reviewed,
+        "compliance_score": compliance_score,
+        "doc_rows": doc_rows,
+        "latest_reviewer": latest_reviewer,
+    }
+
+    # -------------------------------------------------
+    #  Render HTML → PDF
+    # -------------------------------------------------
+    html_string = render_to_string("training-folder-reports/full_report_template.html", context)
+    html = HTML(string=html_string, base_url=request.build_absolute_uri("/"))
+    pdf_output = html.write_pdf()
+
+    response = HttpResponse(content_type="application/pdf")
+    response["Content-Disposition"] = 'inline; filename="full_report.pdf"'
+    response.write(pdf_output)
+    return response
 
 
 

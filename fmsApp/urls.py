@@ -2,6 +2,12 @@ from django.urls import path
 from django.views.generic import RedirectView
 from django.contrib.auth import views as auth_views
 from . import views
+from django.template.loader import render_to_string
+from django.http import HttpResponse
+from django.contrib.auth.decorators import login_required
+from django.conf import settings
+import tempfile
+from weasyprint import HTML
 
 urlpatterns = [
     ## User Authentication and Profile Management ##
@@ -29,4 +35,5 @@ urlpatterns = [
     path("documents/review/<int:pk>/", views.review_document_submit, name="review_document_submit"),
     path("notifications/", views.get_notifications, name="get_notifications"),
     path("notifications/read/<int:pk>/", views.mark_notification_read, name="mark_notification_read"),
+    path('reports/full/', views.full_report_pdf, name='full_report'),
 ]

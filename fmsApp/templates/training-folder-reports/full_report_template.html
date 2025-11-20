@@ -1,0 +1,74 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Full Review Report</title>
+  <style>
+    body { font-family: Arial, Helvetica, sans-serif; font-size: 12px; color: #333; margin: 0 30px; }
+    .header-img { width: 100%; height: auto; margin-bottom: 12px;padding: 2px; }
+    .meta { margin: 12px 0; font-size: 13px; }
+    .meta div { margin-bottom: 6px; }
+    .status-pill { display:inline-block; padding:4px 8px; border-radius:6px; font-size:12px; color:#fff; }
+    .status-approved { background: teal; }
+    .status-rejected { background: #dc3545; }
+    .status-expired { background: #ffc107; color:#000; }
+    .status-invalid { background: #6c757d; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { border: 1px solid #e6e6e6; padding: 8px; text-align: left; font-size: 11px; }
+    th { background: #f8f9fa; font-weight: 600; }
+    .small { font-size: 10px; color: #666; }
+    .summary { margin-top: 12px; padding: 10px; background: #f7fdfd; border: 1px solid #e9f6f6; border-radius:6px;}
+    .right { text-align: right; }
+  </style>
+</head>
+<body>
+  <img class="header-img" src="{{ header_url }}" alt="Header">
+  
+<hr>
+<h3> Training Folder Review Report</h3>
+  <div class="meta">
+    <div><strong>Reviewed by:</strong>  {{ latest_reviewer }}</div>
+    <div><strong>Generated on:</strong> {{ now }}</div>
+    <div><strong>Review status:</strong> {{ review_state }} ({{ reviewed }} of {{ total }})</div>
+    
+
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Document Type</th>
+        <th>Status</th>
+        <th>Reviewer Feedback</th>
+        <th>Date Reviewed</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in doc_rows %}
+      <tr>
+        <td>{{ row.doc_type }}</td>
+        <td>
+          {% if row.status == "approved" %}
+            <span class="status-pill status-approved">Approved</span>
+          {% elif row.status == "rejected" %}
+            <span class="status-pill status-rejected">Rejected</span>
+          {% elif row.status == "expired" %}
+            <span class="status-pill status-expired">Expired</span>
+          {% elif row.status == "invalid" %}
+            <span class="status-pill status-invalid">Invalid</span>
+          {% else %}
+            <span class="small">Pending</span>
+          {% endif %}
+        </td>
+        <td>{{ row.verdict }}</td>
+        <td class="small">{{ row.reviewed_at }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+<hr>
+  <div class="summary">
+    <div><strong>Your Compliance score:</strong> {{ compliance_score }}%</div>
+  </div>
+</body>
+</html>
